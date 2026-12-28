@@ -218,6 +218,45 @@ export class AttachmentStorageService {
     }
   }
 
+  // 直接保存原始字节，截图和未能落盘的附件仍需保留 Base64。
+  async importAttachmentFromUri(uri: string, attachment: MessageAttachment, keepBase64: boolean): Promise<void> {
+    const source: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY)
+    let buffer: ArrayBuffer
+    try {
+      const stat: fileIo.Stat = await fileIo.stat(source.fd)
+      buffer = new ArrayBuffer(stat.size)
+      const bytesRead: number = await fileIo.read(source.fd, buffer)
+      if (bytesRead !== stat.size) {
+        throw new Error('Incomplete attachment read')
+      }
+    } finally {
+      await fileIo.close(source)
+    }
+
+    attachment.size = buffer.byteLength
+    if (this.isInitialized && this.baseDir !== '') {
+      try {
+        const path: string = this.buildAttachmentFilePath(attachment)
+        const target: fileIo.File = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY)
+        try {
+          const bytesWritten: number = await fileIo.write(target.fd, buffer)
+          if (bytesWritten !== buffer.byteLength) {
+            throw new Error('Incomplete attachment write')
+          }
+        } finally {
+          await fileIo.close(target)
+        }
+        attachment.filePath = path
+      } catch (error) {
+        console.error('AttachmentStorageService', `Failed to save attachment: ${JSON.stringify(error)}`)
+      }
+    }
+    if (keepBase64 || attachment.filePath === '') {
+      const helper: util.Base64Helper = new util.Base64Helper()
+      attachment.base64Data = await helper.encodeToString(new Uint8Array(buffer))
+    }
+  }
+
   // 保存附件到文件系统
   async saveAttachment(attachment: MessageAttachment): Promise<string> {
     if (!this.isInitialized || this.baseDir === '') {
