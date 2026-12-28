@@ -1,7 +1,5 @@
 import { MessageAttachment, AttachmentType } from '../models/ChatModels'
 import { BaseItemInfo, PhotoSource, RecentPhotoComponent, RecentPhotoOptions, photoAccessHelper } from '@kit.MediaLibraryKit'
-import { fileIo } from '@kit.CoreFileKit'
-import { util } from '@kit.ArkTS'
 import { getAttachmentStorageService } from '../services/AttachmentStorageService'
 import { AppStorageKeys } from '../config/AppStorageKeys'
 
@@ -12,6 +10,7 @@ export struct ScreenshotBanner {
   @Param hasRecentPhoto: boolean = false
   @Local dismissed: boolean = false
   @Local bannerHeight: number = 0
+  private addingScreenshot: boolean = false
   private recentPhotoOptions: RecentPhotoOptions = new RecentPhotoOptions()
 
   aboutToAppear(): void {
@@ -96,39 +95,27 @@ export struct ScreenshotBanner {
   }
 
   private async addScreenshotByUri(uri: string): Promise<void> {
-    if (!uri) {
+    if (!uri || this.addingScreenshot) {
       return
     }
+    this.addingScreenshot = true
     try {
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY)
-      const stat = fileIo.statSync(file.fd)
-      const buffer = new ArrayBuffer(stat.size)
-      fileIo.readSync(file.fd, buffer)
-      fileIo.closeSync(file)
-
-      const base64Helper = new util.Base64Helper()
-      const uint8Array = new Uint8Array(buffer)
-      const base64Data = base64Helper.encodeToStringSync(uint8Array)
-
       const attachmentId = `img_${Date.now()}`
       const attachment = new MessageAttachment(
         attachmentId,
         AttachmentType.IMAGE,
         `screenshot_${Date.now()}.jpg`,
         '',
-        'image/jpeg',
-        stat.size
+        'image/jpeg'
       )
-      attachment.base64Data = base64Data
-
-      const storageService = getAttachmentStorageService()
-      const filePath = await storageService.saveAttachment(attachment)
-      attachment.filePath = filePath
+      await getAttachmentStorageService().importAttachmentFromUri(uri, attachment, true)
 
       this.onAttachmentsChange([...this.attachments, attachment])
       this.dismiss()
     } catch (error) {
       console.error('ScreenshotBanner', `Failed to add screenshot: ${JSON.stringify(error)}`)
+    } finally {
+      this.addingScreenshot = false
     }
   }
 }

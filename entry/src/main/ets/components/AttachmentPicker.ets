@@ -7,8 +7,6 @@ import { picker } from '@kit.CoreFileKit'
 import { camera, cameraPicker } from '@kit.CameraKit'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { MessageAttachment, AttachmentType } from '../models/ChatModels'
-import { fileIo } from '@kit.CoreFileKit'
-import { util } from '@kit.ArkTS'
 import { getAttachmentStorageService } from '../services/AttachmentStorageService'
 import { AttachmentContentService } from '../services/AttachmentContentService'
 import { getAppUiState } from '../state/AppUiState'
@@ -189,39 +187,15 @@ export struct AttachmentPicker {
   private async createAttachmentFromUri(uri: string, fileName: string): Promise<MessageAttachment | null> {
     try {
       console.info('AttachmentPicker', `Creating attachment from URI: ${uri}`)
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY)
-      const stat = fileIo.statSync(file.fd)
-      const buffer = new ArrayBuffer(stat.size)
-      fileIo.readSync(file.fd, buffer)
-      fileIo.closeSync(file)
-      console.info('AttachmentPicker', `Read file size: ${stat.size}`)
-
-      // 转换为 Base64（用于发送 API 和保存文件）
-      const base64Helper = new util.Base64Helper()
-      const uint8Array = new Uint8Array(buffer)
-      const base64Data = base64Helper.encodeToStringSync(uint8Array)
-      console.info('AttachmentPicker', `Base64 data length: ${base64Data.length}`)
-
-      // 创建附件对象
       const attachmentId = this.createAttachmentId('img')
       const attachment = new MessageAttachment(
         attachmentId,
         AttachmentType.IMAGE,
         fileName,
         '', // filePath 稍后由存储服务设置
-        'image/jpeg',
-        stat.size
+        'image/jpeg'
       )
-      attachment.base64Data = base64Data
-
-      // 保存到应用目录
-      const storageService = getAttachmentStorageService()
-      const filePath = await storageService.saveAttachment(attachment)
-      console.info('AttachmentPicker', `Saved attachment to: ${filePath}`)
-      attachment.filePath = filePath
-      if (filePath !== '') {
-        attachment.base64Data = ''
-      }
+      await getAttachmentStorageService().importAttachmentFromUri(uri, attachment, false)
 
       return attachment
     } catch (error) {
@@ -233,17 +207,6 @@ export struct AttachmentPicker {
   // 从 URI 创建文件附件（保存到应用目录）
   private async createFileAttachment(uri: string, fileName: string): Promise<MessageAttachment | null> {
     try {
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY)
-      const stat = fileIo.statSync(file.fd)
-      const buffer = new ArrayBuffer(stat.size)
-      fileIo.readSync(file.fd, buffer)
-      fileIo.closeSync(file)
-
-      // 转换为 Base64
-      const base64Helper = new util.Base64Helper()
-      const uint8Array = new Uint8Array(buffer)
-      const base64Data = base64Helper.encodeToStringSync(uint8Array)
-
       const mimeType = AttachmentContentService.resolveMimeType(fileName)
       const attachmentId = this.createAttachmentId('file')
       const attachment = new MessageAttachment(
@@ -251,18 +214,9 @@ export struct AttachmentPicker {
         AttachmentType.FILE,
         fileName,
         '', // filePath 稍后由存储服务设置
-        mimeType,
-        stat.size
+        mimeType
       )
-      attachment.base64Data = base64Data
-
-      // 保存到应用目录
-      const storageService = getAttachmentStorageService()
-      const filePath = await storageService.saveAttachment(attachment)
-      attachment.filePath = filePath
-      if (filePath !== '') {
-        attachment.base64Data = ''
-      }
+      await getAttachmentStorageService().importAttachmentFromUri(uri, attachment, false)
 
       return attachment
     } catch (error) {
